@@ -58,6 +58,14 @@ docs/      spec, plan, decisions.md, ai-corrections.md
 - `backend/`: Claude Code. `frontend/`: Antigravity. PR review: Copilot plus the human.
 - Don't edit another area's files. If you need an API change, change the backend contract and regenerate the types in a separate commit.
 
+## Working in parallel
+
+- Each agent works in its own git worktree and branch: `be/...` for Claude Code in the main checkout, `fe/...` for Antigravity in `../rsl-compass-frontend` (`git worktree add ../rsl-compass-frontend -b fe/<feature>`).
+- Every change reaches `main` through a PR: CI, then Copilot review, then the human merges. Never push to `main`.
+- **API contract:** `backend/openapi.json` is the single hand-off between areas. The backend regenerates it with `uv run python scripts/export_openapi.py` (from `backend/`) whenever the API changes; CI fails if it is stale. The frontend generates its types from that file only.
+- **Shared memory:** record decisions in `docs/decisions.md` and AI mistakes in `docs/ai-corrections.md`, so the other agents see them. Read both before starting a task.
+- Copilot review rules: `.github/copilot-instructions.md` and `.github/instructions/`. Protected paths: `.github/CODEOWNERS`.
+
 ## Commands
 
 ```bash

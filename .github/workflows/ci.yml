@@ -34,6 +34,14 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy
       - run: uv run pytest --cov=rsl_compass
+      - name: OpenAPI schema is up to date
+        run: |
+          uv run python scripts/export_openapi.py
+          if [ -n "$(git status --porcelain -- openapi.json)" ]; then
+            echo "backend/openapi.json is missing or stale. Run: uv run python scripts/export_openapi.py"
+            git diff -- openapi.json
+            exit 1
+          fi
 
   frontend:
     runs-on: ubuntu-latest
