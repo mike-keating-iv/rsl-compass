@@ -1,0 +1,86 @@
+# RSL Compass: agent context
+
+Shared context for every coding agent (Claude Code, Antigravity, Copilot). Read this before changing anything.
+
+## What this is
+
+A portfolio app that compares restricted substance lists (**AFIRM RSL, bluesign, ZDHC MRSL**) and checks whether a product passes them, using lab test results. It answers one question in plain language: *does this product pass, against which lists, and how sure are we?*
+
+- **Products are finished materials:** `polymer` (raw material, e.g. PET chip) or `fabric`. Not chemical formulations.
+- Hero user: a product manager who knows the product but not the toxicology.
+- Spec: `docs/Portfolio Project Spec RSL Compass.md`. Plan: `docs/PLAN.md`. Model choices: `docs/MODELS.md`.
+
+## Non-negotiable rules
+
+1. **AI never decides pass/fail.** All compliance logic lives in `backend/rsl_compass/engine/` as deterministic Python with unit tests. `engine/` must not import anything from `ai/` or any LLM SDK (a test enforces this).
+2. **Nothing AI-extracted enters the database without human approval.** AI output becomes a `proposal_batch` / `proposal_item`; only `POST /proposals/{id}/decide` writes to `rsl_limit` or `test_result`.
+3. **Store raw next to normalised.** Every limit and result keeps `*_raw` and `unit_raw` exactly as the source wrote them, plus the normalised mg/kg value.
+4. **Never silently drop or guess.** Anything the rules can't parse or match becomes **needs review**, with a reason.
+5. **Engine tests are written by the human.** Don't edit or delete tests in `backend/tests/engine/` to make code pass. If a test looks wrong, stop and say so.
+
+## Result statuses
+
+| Status | Rule |
+|---|---|
+| Pass (green) | value ≤ limit, or not detected with detection limit (DL) ≤ limit |
+| **Can't prove** (amber) | not detected, but DL > limit. This status is what sets the project apart. |
+| Fail (red) | value > limit |
+| Not tested (grey) | substance is linked to the product (`product_substance`) and on a selected list, but has no result |
+| Needs review (outlined) | unit, scope, measurand or basis couldn't be resolved |
+
+Product status = the worst status of its substances: fail > can't prove > needs review > not tested > pass.
+
+## Matching rules
+
+- Only **article** limits decide product status. Formulation limits (mostly ZDHC MRSL) are shown but never used for status.
+- `material_scope` (textile / polymer / all) must cover the product type (fabric → textile).
+- `measurand` (total / extractable) of the limit and the lab method must match, otherwise needs review.
+- Units: ppm = mg/kg; % × 10,000; µg/kg ÷ 1,000. Non-mass units (µg/cm²) are never converted.
+- Group limits expand through `group_member`; keep the basis. Sum rules: ND counts as 0, but if the members' summed DLs exceed the limit the result is can't prove.
+- DL: use the DL on the lab report if given, otherwise `lab_method.detection_limit_mgkg`; record which one was used.
+- Value or DL exactly equal to the limit → pass.
+
+## Layout
+
+```
+backend/   Python 3.12+, uv, FastAPI, PostgreSQL + SQLAlchemy 2 + Alembic, Pint, LangGraph, pytest, ruff, mypy
+  rsl_compass/{db,engine,ingest,chemdata,ai,api}
+  tests/   evals/
+frontend/  Next.js + TypeScript; talks to the backend only through generated OpenAPI types
+pipelines/databricks/  optional Databricks ingestion job (imports rsl_compass.engine; never required by the app)
+mcp/       TypeScript MCP server (stretch goal)
+data/      raw/ (source PDFs, may be gitignored for licence reasons), seed/, synthetic/
+docs/      spec, plan, decisions.md, ai-corrections.md
+```
+
+## Areas: one agent per area
+
+- `backend/`: Claude Code. `frontend/`: Antigravity. PR review: Copilot plus the human.
+- Don't edit another area's files. If you need an API change, change the backend contract and regenerate the types in a separate commit.
+
+## Commands
+
+```bash
+# database (local)
+docker compose up -d db
+# backend
+cd backend && uv sync && uv run alembic upgrade head && uv run pytest && uv run ruff check . && uv run mypy rsl_compass
+# frontend
+cd frontend && npm ci && npm run lint && npx tsc --noEmit && npm run build
+```
+
+## AI code conventions
+
+- Orchestration: one LangGraph `StateGraph` per feature in `rsl_compass/ai/graphs/`. The human approval gate is `interrupt()` with the `PostgresSaver` checkpointer (thread_id = proposal_batch id). Every retry loop has a maximum count.
+- Model calls inside nodes use the Anthropic SDK directly (`client.messages.parse(...)` with a Pydantic output model), not `langchain-anthropic`. Deterministic nodes call `engine/` or the validators.
+- Default model `claude-opus-5-5`; set `output_config.effort` explicitly; check `stop_reason == "refusal"`; turn on server-side fallbacks.
+- Prompts live in `backend/rsl_compass/ai/prompts/` with a version. Log model, prompt version and token cost (Langfuse).
+- Database: PostgreSQL only. Never change the schema by hand; every change is an Alembic migration. Use `NUMERIC` for limits and results, never float.
+- Model provider is a setting (`LLM_PROVIDER=foundry|anthropic`); get the client from `ai/client.py` and never construct one elsewhere. Code must work on both providers (no Message Batches or server-side fallbacks on Foundry).
+- Secrets only from the environment (`backend/.env`, gitignored): `ANTHROPIC_API_KEY`, `ANTHROPIC_FOUNDRY_API_KEY`, `CAS_API_KEY`, `DATABASE_URL`, `LANGFUSE_*`. Never commit or log them.
+
+## Data and licences
+
+- CAS Common Chemistry is CC BY-NC 4.0: keep the project non-commercial and credit CAS in the UI.
+- Check each RSL's licence before committing its files; if redistribution isn't allowed, use `scripts/download_sources.py`.
+- Lab data is anonymised: no real lab, client or employer names anywhere.
