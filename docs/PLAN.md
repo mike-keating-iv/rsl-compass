@@ -47,7 +47,7 @@ These come from reading the spec closely. Each needs a decision; my recommendati
 | G7 | **Sum rules with "not detected" members.** How does ND count in a group total? | Changes pass/fail for PFAS, APEOs, azo amines. | Conservative default: ND counts as 0 for the sum, **but** if the sum of the members' detection limits exceeds the limit, the group is "can't prove". Make this a documented, tested rule. |
 | G8 | **Reported DL vs method DL.** A lab report may state its own DL, different from `lab_method.detection_limit_mgkg`. | Decides amber vs green. | Use the report's DL if given, else the method's. Record which was used. |
 | G9 | **Boundary cases.** Value exactly equal to the limit; DL exactly equal to the limit. | Must be unambiguous in tests. | Both pass (spec says ≤). Write explicit tests. |
-| G10 | **Agent framework choice** ("one agent SDK or LangGraph"). | Pick once, don't mix. | **Decided:** LangGraph `StateGraph` per feature, `interrupt()` for the approval gate, `SqliteSaver` checkpointer; nodes call the Anthropic SDK directly with Pydantic structured output. Opus 5.5 by default; cheaper models only per step after the evals. See [MODELS.md](MODELS.md). |
+| G10 | **Agent framework choice** ("one agent SDK or LangGraph"). | Pick once, don't mix. | **Decided:** LangGraph `StateGraph` per feature, `interrupt()` for the approval gate, `PostgresSaver` checkpointer (same database, thread_id = proposal_batch id); nodes call the Anthropic SDK directly with Pydantic structured output. Opus 5.5 by default; cheaper models only per step after the evals. See [MODELS.md](MODELS.md). |
 | G11 | **"Two versions of each list" may not all be public.** Older PDFs can be hard to find. | Blocks phase 1. | If a prior version is unavailable, keep the real current version and build the "previous" one with the synthetic version generator (phase 5 code, pulled forward). Say so in the README. |
 
 ---
@@ -157,7 +157,7 @@ Days overlap on purpose, as in the spec. Each step lists the output and how you 
 
 Shared foundations first:
 
-34. **`ai/client.py` + `ai/graphs/`:** LangGraph setup (state types, `SqliteSaver` checkpointer, Langfuse callback) and one wrapper for model calls: structured output into Pydantic models, retries on validation failure, prompt versioning, Langfuse tracing with token cost per call.
+34. **`ai/client.py` + `ai/graphs/`:** LangGraph setup (state types, `PostgresSaver` checkpointer, Langfuse callback) and one wrapper for model calls: structured output into Pydantic models, retries on validation failure, prompt versioning, Langfuse tracing with token cost per call.
 35. **Proposal/approval service:** each graph pauses with `interrupt()` after review and records a `proposal_batch`; `decide` resumes the graph (thread_id = batch id), and only its final node writes to `rsl_limit` or `test_result`. Approval is audited.
 
 Then the three features, in the spec's order:

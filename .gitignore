@@ -21,3 +21,9 @@ node_modules/
 
 # OS
 .DS_Store
+
+# Source PDFs: ignored until each list's licence is checked (PLAN step 8).
+# Un-ignore a file explicitly once its licence allows redistribution.
+data/raw/*
+!data/raw/.gitkeep
+!data/raw/SOURCES.md
