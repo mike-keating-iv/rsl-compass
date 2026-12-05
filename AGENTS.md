@@ -74,7 +74,7 @@ docker compose up -d db
 # backend
 cd backend && uv sync && uv run alembic upgrade head && uv run pytest && uv run ruff check . && uv run mypy rsl_compass
 # frontend
-cd frontend && npm ci && npm run lint && npx tsc --noEmit && npm run build
+cd frontend && npm ci && npm run lint && npx next typegen && npx tsc --noEmit && npm run build
 ```
 
 ## AI code conventions
