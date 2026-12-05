@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(backend/tests/engine/**)",
+      "Write(backend/tests/engine/**)",
+      "Edit(backend/tests/test_architecture.py)",
+      "Write(backend/tests/test_architecture.py)",
+      "Read(backend/.env)",
+      "Read(**/.env)"
+    ]
+  }
+}

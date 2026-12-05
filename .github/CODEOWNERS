@@ -1,0 +1,14 @@
+# Default owner
+*                                   @mike-keating-iv
+
+# Compliance logic and its human-written tests: always need the owner's review
+/backend/rsl_compass/engine/        @mike-keating-iv
+/backend/tests/engine/              @mike-keating-iv
+/backend/tests/test_architecture.py @mike-keating-iv
+
+# Agent rules and CI
+/AGENTS.md                          @mike-keating-iv
+/CLAUDE.md                          @mike-keating-iv
+/frontend/AGENTS.md                 @mike-keating-iv
+/.github/                           @mike-keating-iv
+/.claude/                           @mike-keating-iv
