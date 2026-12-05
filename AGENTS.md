@@ -58,6 +58,29 @@ docs/      spec, plan, decisions.md, ai-corrections.md
 - `backend/`: Claude Code. `frontend/`: Antigravity. PR review: Copilot plus the human.
 - Don't edit another area's files. If you need an API change, change the backend contract and regenerate the types in a separate commit.
 
+## Explain your work (the human is learning)
+
+This is a learning project as much as a portfolio. The human must be able to explain every part of it in an interview. Optimise for their understanding, not just for working code.
+
+**Before a non-trivial task** (more than a small fix), give a short plan in plain language: what you will build, why this approach, which files change, and one alternative you rejected and why. Wait for a go-ahead if the plan has a real choice in it.
+
+**While working**
+- The first time a tool, library or pattern appears in this repo (Alembic migration, LangGraph `interrupt()`, Pint units, FastAPI dependency, React server component, ...), explain it in two or three sentences with a link to the official docs, and add it to `docs/learning-log.md`.
+- Comments explain *why*, not *what*. Link the rule in AGENTS.md or the decision in `docs/decisions.md` when code enforces one.
+- Don't add a dependency without saying what it does and why the standard library or an existing dependency won't do.
+- Prefer plain, readable code over clever code. If something must be clever, explain it in a comment.
+
+**After the task**, finish with:
+1. **What changed:** files and a one-line purpose for each.
+2. **Why:** the key decision. If it's a lasting one, add a row to `docs/decisions.md`.
+3. **Concept to learn:** the one idea in this change most worth understanding, explained simply.
+4. **Check it yourself:** the exact command(s) to run and what you should see.
+5. **Try it:** an optional small exercise (change X and watch Y happen, or write the next test case yourself).
+
+**Leave the human the parts worth learning.** When a small, well-defined piece would teach a core concept (especially in `engine/`), offer to leave it as a `TODO(human)` with a hint instead of writing it.
+
+**Pull requests** use `.github/pull_request_template.md` and fill in every section.
+
 ## Working in parallel
 
 - Each agent works in its own git worktree and branch: `be/...` for Claude Code in the main checkout, `fe/...` for Antigravity in `../rsl-compass-frontend` (`git worktree add ../rsl-compass-frontend -b fe/<feature>`).
