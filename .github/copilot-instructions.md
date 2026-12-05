@@ -13,3 +13,6 @@ When reviewing a pull request, check these first, in this order:
 7. Anything that can't be parsed or matched becomes "needs review" with a reason. Flag silent drops, defaults and guesses.
 8. The PR stays inside one area (`backend/` or `frontend/`). If it touches both, flag it unless it is an API contract change with regenerated types.
 9. No secrets, real lab names, client names or employer names in code, data or fixtures.
+10. The PR description fills in every section of the template, including "Concept to learn" and "How to check it". If the explanation is missing, vague or doesn't match the diff, say so.
+
+Write review comments for someone learning: say *why* something is a problem and link the relevant docs, not just what to change.
