@@ -103,12 +103,13 @@ cd frontend && npm ci && npm run lint && npx next typegen && npx tsc --noEmit &&
 ## AI code conventions
 
 - Orchestration: one LangGraph `StateGraph` per feature in `rsl_compass/ai/graphs/`. The human approval gate is `interrupt()` with the `PostgresSaver` checkpointer (thread_id = proposal_batch id). Every retry loop has a maximum count.
-- Model calls inside nodes use the Anthropic SDK directly (`client.messages.parse(...)` with a Pydantic output model), not `langchain-anthropic`. Deterministic nodes call `engine/` or the validators.
-- Default model `claude-opus-5-5`; set `output_config.effort` explicitly; check `stop_reason == "refusal"`; turn on server-side fallbacks.
+- Model calls inside nodes go through the one wrapper in `ai/client.py` (prompt + Pydantic output model in, validated Pydantic object out), never a provider SDK directly, and not `langchain-anthropic`. Deterministic nodes call `engine/` or the validators.
+- Claude path (inside the wrapper): `client.messages.parse(...)`; default model `claude-opus-5-5`; set `output_config.effort` explicitly; check `stop_reason == "refusal"`; turn on server-side fallbacks.
 - Prompts live in `backend/rsl_compass/ai/prompts/` with a version. Log model, prompt version and token cost (Langfuse).
 - Database: PostgreSQL only. Never change the schema by hand; every change is an Alembic migration. Use `NUMERIC` for limits and results, never float.
-- Model provider is a setting (`LLM_PROVIDER=foundry|anthropic`); get the client from `ai/client.py` and never construct one elsewhere. Code must work on both providers (no Message Batches or server-side fallbacks on Foundry).
-- Secrets only from the environment (`backend/.env`, gitignored): `ANTHROPIC_API_KEY`, `ANTHROPIC_FOUNDRY_API_KEY`, `CAS_API_KEY`, `DATABASE_URL`, `LANGFUSE_*`. Never commit or log them.
+- Model provider is a setting (`LLM_PROVIDER=foundry|anthropic|local`); get the client from `ai/client.py` and never construct one elsewhere. Code must work on all three (no Message Batches or server-side fallbacks on Foundry; no effort, refusal stop reason or PDF input on `local`). `local` is for development and evals only, never the deployed demo. See `docs/MODELS.md` §2c.
+- Demo cost: model responses are cached by (document hash, prompt version, provider, model); live calls on the public demo respect the daily spend cap (`DEMO_DAILY_SPEND_CAP_USD`).
+- Secrets only from the environment (`backend/.env`, gitignored): `ANTHROPIC_API_KEY`, `ANTHROPIC_FOUNDRY_API_KEY`, `CAS_API_KEY`, `DATABASE_URL`, `LANGFUSE_*`. Never commit or log them. (`LOCAL_LLM_BASE_URL` and `LOCAL_LLM_MODEL` are settings, not secrets.)
 
 ## Data and licences
 

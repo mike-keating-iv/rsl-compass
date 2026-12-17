@@ -22,6 +22,7 @@ Chosen to match the target job posting (Azure Data & AI, Databricks/Spark):
 - **LangGraph checkpointer: `PostgresSaver`** in the same database, instead of `SqliteSaver`.
 - **Deploy: Azure Container Apps**; images in Azure Container Registry; secrets in Container Apps secrets or Key Vault. GitHub Actions deploys with OIDC (no long-lived keys).
 - **Model calls: Claude through Microsoft Foundry on Azure, as a setting.** `LLM_PROVIDER=foundry|anthropic`; both SDK clients have the same `messages` interface. On Foundry, Message Batches and server-side fallbacks aren't available, so use the SDK's client-side refusal-fallback middleware, and skip batching (substance cards cost about $3 at full price, so that's acceptable). See [MODELS.md](MODELS.md).
+- **Local models (added 2026-12-06): a third provider for development and evals only.** `LLM_PROVIDER=local` calls an open-weight model through Ollama on the dev GPU (RTX 3080, 12 GB). It gives free iteration, a local column in the eval comparison and a data-privacy story. It is never used by the deployed demo. The demo keeps cost near $0 by replaying cached model responses for its curated documents, with a rate limit and a daily spend cap for live uploads. See [MODELS.md](MODELS.md) §2c-2d.
 - **Databricks (optional, ingestion only):** a job on Databricks Free Edition that loads the RSL versions into Delta tables (bronze: raw parsed rows → silver: normalised), then writes the cleaned limits to Postgres. It imports the same `rsl_compass.engine` normalisation code (built as a wheel), so the app and the pipeline can't disagree on units. The app must never depend on it: `make seed` remains the local path that does the same thing without Databricks.
 
 - **CAS Common Chemistry API access: received.** Store the key as `CAS_API_KEY` in `backend/.env`, which is gitignored. Never commit it.
@@ -47,7 +48,7 @@ These come from reading the spec closely. Each needs a decision; my recommendati
 | G7 | **Sum rules with "not detected" members.** How does ND count in a group total? | Changes pass/fail for PFAS, APEOs, azo amines. | Conservative default: ND counts as 0 for the sum, **but** if the sum of the members' detection limits exceeds the limit, the group is "can't prove". Make this a documented, tested rule. |
 | G8 | **Reported DL vs method DL.** A lab report may state its own DL, different from `lab_method.detection_limit_mgkg`. | Decides amber vs green. | Use the report's DL if given, else the method's. Record which was used. |
 | G9 | **Boundary cases.** Value exactly equal to the limit; DL exactly equal to the limit. | Must be unambiguous in tests. | Both pass (spec says ≤). Write explicit tests. |
-| G10 | **Agent framework choice** ("one agent SDK or LangGraph"). | Pick once, don't mix. | **Decided:** LangGraph `StateGraph` per feature, `interrupt()` for the approval gate, `SqliteSaver` checkpointer; nodes call the Anthropic SDK directly with Pydantic structured output. Opus 5.5 by default; cheaper models only per step after the evals. See [MODELS.md](MODELS.md). |
+| G10 | **Agent framework choice** ("one agent SDK or LangGraph"). | Pick once, don't mix. | **Decided:** LangGraph `StateGraph` per feature, `interrupt()` for the approval gate, `PostgresSaver` checkpointer; nodes call one model wrapper (`ai/client.py`) with Pydantic structured output, using the Anthropic SDK on its Claude path. Opus 5.5 by default; cheaper or local models only per step after the evals. See [MODELS.md](MODELS.md). |
 | G11 | **"Two versions of each list" may not all be public.** Older PDFs can be hard to find. | Blocks phase 1. | If a prior version is unavailable, keep the real current version and build the "previous" one with the synthetic version generator (phase 5 code, pulled forward). Say so in the README. |
 
 ---
@@ -157,7 +158,7 @@ Days overlap on purpose, as in the spec. Each step lists the output and how you 
 
 Shared foundations first:
 
-34. **`ai/client.py` + `ai/graphs/`:** LangGraph setup (state types, `SqliteSaver` checkpointer, Langfuse callback) and one wrapper for model calls: structured output into Pydantic models, retries on validation failure, prompt versioning, Langfuse tracing with token cost per call.
+34. **`ai/client.py` + `ai/graphs/`:** LangGraph setup (state types, `PostgresSaver` checkpointer, Langfuse callback) and one wrapper for model calls: structured output into Pydantic models, retries on validation failure, prompt versioning, Langfuse tracing with token cost per call. The wrapper has three providers (`anthropic`, `foundry`, `local`; MODELS.md §2b-2c), a response cache keyed by (document hash, prompt version, provider, model), and the daily spend-cap check (MODELS.md §2d). Start with the `local` path, so wiring and prompt iteration cost nothing; switch to Claude for the first real eval numbers.
 35. **Proposal/approval service:** each graph pauses with `interrupt()` after review and records a `proposal_batch`; `decide` resumes the graph (thread_id = batch id), and only its final node writes to `rsl_limit` or `test_result`. Approval is audited.
 
 Then the three features, in the spec's order:
@@ -165,7 +166,7 @@ Then the three features, in the spec's order:
 36. **Lab report parser** (easiest to evaluate):
     - pdfplumber table extraction → extractor agent maps to `TestResultProposal` (cas, value_raw, unit_raw, is_nd, dl, method, page).
     - Validation: CAS checksum + must exist in `substance`; unit through Pint; method must exist for that lab; value plausibility; low-confidence rows flagged.
-    - Vision-LLM fallback only when the table extraction fails.
+    - Vision-LLM fallback only when the table extraction fails (Claude providers only; on `local` the page becomes needs review).
     - UI: upload → review table with flags → approve → product status updates.
 37. **RSL change extractor:**
     - Extractor agent turns the new PDF into candidate `rsl_limit` rows with page numbers (chunk by page/section).
@@ -192,7 +193,7 @@ Then the three features, in the spec's order:
 ### Phase 6: Ship (days 9-10)
 
 44. **Docker:** multi-stage images for backend and frontend; `docker compose up` runs Postgres (pgvector image), backend and frontend, and the backend runs `alembic upgrade head` + seed on start.
-45. **Deploy to Azure:** Azure Container Registry + two Container Apps (backend, frontend) + Azure Database for PostgreSQL Flexible Server (smallest burstable tier; allow-list the `vector` and `pg_trgm` extensions in its server parameters). Secrets in Container Apps secrets/Key Vault; GitHub Actions deploys using OIDC federated credentials. Set the backend's minimum replicas to 0 to save cost, and accept the cold start. Basic rate limiting on upload and AI endpoints, since the demo is public. Set an Azure budget alert.
+45. **Deploy to Azure:** Azure Container Registry + two Container Apps (backend, frontend) + Azure Database for PostgreSQL Flexible Server (smallest burstable tier; allow-list the `vector` and `pg_trgm` extensions in its server parameters). Secrets in Container Apps secrets/Key Vault; GitHub Actions deploys using OIDC federated credentials. Set the backend's minimum replicas to 0 to save cost, and accept the cold start. Basic rate limiting on upload and AI endpoints, since the demo is public. Pre-fill the response cache for the curated demo documents, set `DEMO_DAILY_SPEND_CAP_USD`, and set an Azure budget alert. Budget alerts only notify, so the in-app cap is the real stop (MODELS.md §2d). The deployed app never uses `LLM_PROVIDER=local`.
 46. **Demo reset:** a `POST /admin/reset` (or nightly job) that truncates and re-seeds the database, so visitors always see the starting state of the story.
 47. **README:** problem in two sentences, a GIF of the demo, the **can't prove** explanation up front, architecture diagram, "AI never decides pass/fail" rationale, eval score table, data sources + licences + CAS CC BY-NC credit, and how to run it locally.
 48. **Record the 3-minute demo** following the story exactly.
@@ -233,4 +234,6 @@ Then the three features, in the spec's order:
 | Azure setup eats days (networking, identities, extensions) | Deploy a hello-world Container App + Postgres on day 3, not day 9. Neon + Render remain a same-day fallback. |
 | Databricks Free Edition limits (network access, compute quotas) | The one-hour spike in step 19b; the app never depends on Databricks. |
 | Foundry lacks a feature the code uses | Provider is a setting; evals can run on the first-party API. |
+| Public demo runs up an AI bill | Curated documents replay cached responses; live uploads are rate-limited and stop at the daily spend cap; Anthropic console spend limit as a backstop. |
+| Local models eat time (setup, per-model prompt tuning) | Local is optional and timeboxed: use it for wiring and the lab parser comparison; if it gets in the way, drop to Claude only. The demo never depends on it. |
 | Employer objection to the lab list | Fall back to fully invented methods with realistic DLs from public standards (ISO 14362, ISO 18254, etc.). |
